@@ -306,7 +306,7 @@ distSel.addEventListener("change",()=>{
 async function loadDistricts(iso){
   distSel.innerHTML='<option value="">All districts</option>';
   distSel.disabled=true;
-  const ck="rj:dist:"+iso, c=cacheGet(ck);
+  const ck="rj2:dist:"+iso, c=cacheGet(ck);
   if(c){fillDistricts(c.data);return}
   try{
     const q=`[out:json][timeout:45];
@@ -318,7 +318,8 @@ out tags;`;
       .filter(e=>e.tags&&e.tags.name&&!/division/i.test(e.tags.name))
       .map(e=>({id:e.id,name:e.tags["name:en"]||e.tags.name}))
       .sort((a,b)=>a.name.localeCompare(b.name));
-    cacheSet(ck,ds); fillDistricts(ds);
+    if(ds.length)cacheSet(ck,ds);
+    fillDistricts(ds);
   }catch(e){/* districts optional — stay silent */}
 }
 function fillDistricts(ds){
@@ -347,15 +348,16 @@ function classify(tags,ref){
 async function loadHighways(iso, areaId){
   busy("Finding highways…");
   hwList.innerHTML=""; listCnt.textContent="…";
-  const ck="rj:hwys:"+(areaId||iso), c=cacheGet(ck);
+  const ck="rj2:hwys:"+(areaId||iso), c=cacheGet(ck);
   if(c){renderHwys(c.data,c.t);hideToast();return}
   try{
     const areaQ = areaId
       ? `area(id:${areaId})->.a;`
       : `area["ISO3166-2"="${iso}"]["admin_level"="4"]->.a;`;
-    const q=`[out:json][timeout:60];
+    const q=`[out:json][timeout:90];
 ${areaQ}
-rel(area.a)["route"="road"]["ref"];
+way(area.a)["highway"~"^(motorway|trunk|primary|secondary)$"]["ref"]->.w;
+rel(bw.w)["route"="road"]["ref"];
 out tags;`;
     const j=await overpass(q);
     const groups={};
@@ -373,7 +375,9 @@ out tags;`;
     const hs=Object.values(groups).sort((a,b)=>
       (order[a.cls]-order[b.cls])||
       a.ref.localeCompare(b.ref,undefined,{numeric:true}));
-    cacheSet(ck,hs); renderHwys(hs,Date.now()); hideToast();
+    if(hs.length)cacheSet(ck,hs);
+    renderHwys(hs,Date.now()); hideToast();
+    if(!hs.length)showToast("No route relations mapped here yet — try the full state instead of a district.");
   }catch(e){
     showToast("⚠ Could not load highways. Check connection & retry.");
     listCnt.textContent="0";
@@ -419,7 +423,7 @@ async function selectHighway(h,btn,force){
   stopAnim(); clearRoute();
   currentSel=h;
   busy("Loading "+h.ref+" route… (long highways take a moment)");
-  const ck="rj:sel:"+h.ids.slice().sort().join(","), c=force?null:cacheGet(ck);
+  const ck="rj2:sel:"+h.ids.slice().sort().join(","), c=force?null:cacheGet(ck);
   let data, when;
   if(c){data=c.data;when=c.t}
   else{
