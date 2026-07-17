@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ਰਾਜਮਾਰਗ Rajmarg — Highway Explorer</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Mukta+Mahee:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --asphalt:#191b1e;
+  --asphalt2:#232629;
+  --lane:#f2b705;        /* milestone yellow */
+  --sign:#0c7a4d;        /* NH signage green */
+  --expy:#2563b0;        /* expressway blue */
+  --chalk:#f3f1ea;
+  --dim:#9aa0a6;
+  --line:#33373b;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  font-family:'Mukta Mahee','Rajdhani',sans-serif;
+  background:var(--asphalt);color:var(--chalk);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+/* ---------- header ---------- */
+header{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 14px 8px;
+  background:linear-gradient(180deg,#101214,var(--asphalt));
+  border-bottom:3px solid var(--lane);
+  position:relative;z-index:1200;
+}
+/* dashed lane divider under header */
+header::after{
+  content:"";position:absolute;left:0;right:0;bottom:-3px;height:3px;
+  background:repeating-linear-gradient(90deg,var(--lane) 0 26px,transparent 26px 44px);
+}
+.shield{
+  font-family:'Rajdhani';font-weight:700;font-size:15px;line-height:1;
+  background:var(--sign);color:#fff;border:2px solid #fff;border-radius:6px;
+  padding:6px 8px;letter-spacing:.5px;box-shadow:0 1px 4px rgba(0,0,0,.5);
+}
+h1{font-family:'Rajdhani';font-weight:700;font-size:21px;letter-spacing:.5px}
+h1 small{display:block;font-size:11px;font-weight:600;color:var(--dim);letter-spacing:2.5px;text-transform:uppercase}
+/* ---------- controls ---------- */
+#controls{
+  display:flex;gap:8px;padding:10px 12px;background:var(--asphalt);
+  border-bottom:1px solid var(--line);z-index:1100;
+}
+select{
+  flex:1;min-width:0;appearance:none;
+  background:var(--asphalt2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23f2b705'/%3E%3C/svg%3E") no-repeat right 10px center;
+  color:var(--chalk);border:1px solid var(--line);border-radius:8px;
+  padding:9px 26px 9px 10px;font-family:'Rajdhani';font-weight:600;font-size:15px;
+}
+select:focus{outline:2px solid var(--lane);outline-offset:1px}
+/* ---------- highway list ---------- */
+#listWrap{background:var(--asphalt);border-bottom:1px solid var(--line);max-height:38vh;display:flex;flex-direction:column;transition:max-height .3s ease;z-index:1100}
+#listWrap.collapsed{max-height:42px}
+#listHead{display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;user-select:none}
+#listHead .cnt{font-family:'Rajdhani';font-weight:700;color:var(--lane);font-size:15px}
+#listHead .tgl{margin-left:auto;color:var(--dim);font-size:12px;font-weight:600;letter-spacing:1px}
+#search{
+  margin:0 12px 8px;padding:8px 10px;background:var(--asphalt2);
+  border:1px solid var(--line);border-radius:8px;color:var(--chalk);
+  font-family:'Mukta Mahee';font-size:14px;
+}
+#search:focus{outline:2px solid var(--lane);outline-offset:1px}
+#hwList{overflow-y:auto;padding:0 12px 10px;display:flex;flex-direction:column;gap:6px}
+.hw{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;
+  background:var(--asphalt2);border:1px solid var(--line);border-radius:8px;
+  cursor:pointer;text-align:left;color:var(--chalk);font-family:inherit;width:100%;
+}
+.hw:focus-visible{outline:2px solid var(--lane)}
+.hw.active{border-color:var(--lane);background:#2b2513}
+.badge{
+  flex-shrink:0;font-family:'Rajdhani';font-weight:700;font-size:13px;
+  border-radius:5px;padding:3px 7px;border:1.5px solid #fff;color:#fff;min-width:52px;text-align:center;
+}
+.badge.NH{background:var(--sign)}
+.badge.SH{background:#6d6d6d}
+.badge.EXPY{background:var(--expy)}
+.badge.AH{background:#8a4d0f}
+.hw .nm{font-size:13.5px;line-height:1.25;flex:1;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* ---------- map ---------- */
+#map{flex:1;min-height:0;background:#101214}
+.leaflet-container{font-family:'Mukta Mahee'}
+.citylab{
+  background:none;border:none;box-shadow:none;
+  color:#cfd3d8;font-family:'Rajdhani';font-weight:600;font-size:11.5px;
+  text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap;
+}
+.citylab.big{font-size:13px;color:#fff}
+.citylab.lit{color:var(--lane)}
+.tollico{
+  background:var(--lane);color:#191b1e;border:1.5px solid #191b1e;border-radius:3px;
+  font-family:'Rajdhani';font-weight:700;font-size:11px;line-height:1;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.6);
+}
+.vehico{filter:drop-shadow(0 1px 3px #000)}
+/* ---------- milestone card ---------- */
+#milestone{
+  position:absolute;left:10px;right:10px;bottom:12px;z-index:1000;
+  background:var(--chalk);color:#1b1b1b;border-radius:12px;overflow:hidden;
+  box-shadow:0 6px 24px rgba(0,0,0,.55);display:none;
+  border:2px solid #1b1b1b;
+}
+#milestone.show{display:block}
+#msTop{
+  background:var(--lane);padding:7px 12px;display:flex;align-items:center;gap:10px;
+  border-bottom:2px solid #1b1b1b;
+}
+#msRef{font-family:'Rajdhani';font-weight:700;font-size:22px;letter-spacing:1px}
+#msType{font-family:'Rajdhani';font-weight:700;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;background:#1b1b1b;color:var(--lane);border-radius:4px;padding:3px 7px}
+#msClose{margin-left:auto;background:none;border:none;font-size:20px;font-weight:700;cursor:pointer;color:#1b1b1b;line-height:1;padding:2px 6px}
+#msBody{padding:9px 12px 10px}
+#msName{font-weight:700;font-size:14.5px;line-height:1.3;margin-bottom:6px}
+#msStats{display:flex;gap:14px;flex-wrap:wrap;font-family:'Rajdhani';font-weight:600;font-size:14px}
+#msStats b{font-size:17px;font-weight:700}
+#msFoot{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:#555}
+#msFoot .upd{flex:1}
+.mbtn{
+  font-family:'Rajdhani';font-weight:700;font-size:13px;letter-spacing:.5px;
+  background:#1b1b1b;color:var(--chalk);border:none;border-radius:6px;
+  padding:6px 12px;cursor:pointer;
+}
+.mbtn.sec{background:transparent;color:#1b1b1b;border:1.5px solid #1b1b1b}
+/* ---------- status toast ---------- */
+#toast{
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1300;
+  background:#101214;border:1px solid var(--lane);color:var(--chalk);
+  padding:8px 14px;border-radius:20px;font-size:13px;display:none;max-width:88%;
+  box-shadow:0 4px 14px rgba(0,0,0,.5);text-align:center;
+}
+#toast.show{display:block}
+#toast .spin{
+  display:inline-block;width:11px;height:11px;border:2px solid var(--lane);
+  border-top-color:transparent;border-radius:50%;vertical-align:-1px;margin-right:7px;
+  animation:sp 1s linear infinite;
+}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#toast .spin{animation:none}}
+#mapWrap{flex:1;position:relative;min-height:0;display:flex}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="shield">NH</div>
+  <h1>ਰਾਜਮਾਰਗ Rajmarg<small>India Highway Explorer</small></h1>
+</header>
+
+<div id="controls">
+  <select id="stateSel" aria-label="Select state"><option value="">Select state…</option></select>
+  <select id="distSel" aria-label="Select district" disabled><option value="">All districts</option></select>
+</div>
+
+<div id="listWrap" class="collapsed">
+  <div id="listHead" role="button" tabindex="0" aria-label="Toggle highway list">
+    <span class="cnt" id="listCnt">—</span>
+    <span style="font-size:13px;color:var(--dim)">highways found</span>
+    <span class="tgl" id="listTgl">SHOW ▾</span>
+  </div>
+  <input id="search" type="search" placeholder="Search NH 54, Amritsar, expressway…" style="display:none">
+  <div id="hwList"></div>
+</div>
+
+<div id="mapWrap">
+  <div id="map"></div>
+  <div id="toast"></div>
+
+  <div id="milestone">
+    <div id="msTop">
+      <span id="msRef">NH —</span>
+      <span id="msType">—</span>
+      <button id="msClose" aria-label="Close">✕</button>
+    </div>
+    <div id="msBody">
+      <div id="msName">—</div>
+      <div id="msStats">
+        <span>📏 <b id="msKm">—</b> km</span>
+        <span>🛑 <b id="msTolls">—</b> tolls</span>
+        <span>🏙 <b id="msCities">—</b> cities</span>
+      </div>
+      <div id="msFoot">
+        <span class="upd" id="msUpd">—</span>
+        <button class="mbtn sec" id="msRefresh">↻ Refresh</button>
+        <button class="mbtn" id="msPlay">▶ Drive</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+/* =====================================================
+   ਰਾਜਮਾਰਗ Rajmarg — live highway explorer
+   Data: OpenStreetMap via Overpass API (no keys, free)
+   ===================================================== */
+
+const STATES = [
+["Andhra Pradesh","IN-AP"],["Arunachal Pradesh","IN-AR"],["Assam","IN-AS"],
+["Bihar","IN-BR"],["Chhattisgarh","IN-CT"],["Goa","IN-GA"],["Gujarat","IN-GJ"],
+["Haryana","IN-HR"],["Himachal Pradesh","IN-HP"],["Jharkhand","IN-JH"],
+["Karnataka","IN-KA"],["Kerala","IN-KL"],["Madhya Pradesh","IN-MP"],
+["Maharashtra","IN-MH"],["Manipur","IN-MN"],["Meghalaya","IN-ML"],
+["Mizoram","IN-MZ"],["Nagaland","IN-NL"],["Odisha","IN-OR"],["Punjab","IN-PB"],
+["Rajasthan","IN-RJ"],["Sikkim","IN-SK"],["Tamil Nadu","IN-TN"],
+["Telangana","IN-TG"],["Tripura","IN-TR"],["Uttar Pradesh","IN-UP"],
+["Uttarakhand","IN-UT"],["West Bengal","IN-WB"],
+["Delhi (NCT)","IN-DL"],["Jammu and Kashmir","IN-JK"],["Ladakh","IN-LA"],
+["Chandigarh","IN-CH"],["Puducherry","IN-PY"],
+["Andaman and Nicobar Islands","IN-AN"],["Dadra and Nagar Haveli and Daman and Diu","IN-DH"],
+["Lakshadweep","IN-LD"]
+];
+
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter"
+];
+
+const $ = id => document.getElementById(id);
+const stateSel=$("stateSel"), distSel=$("distSel"),
+      listWrap=$("listWrap"), listHead=$("listHead"), listTgl=$("listTgl"),
+      listCnt=$("listCnt"), hwList=$("hwList"), searchBox=$("search"),
+      toast=$("toast"), milestone=$("milestone");
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------------- map ---------------- */
+const map = L.map("map",{zoomControl:false}).setView([23.4,80.5],5);
+L.control.zoom({position:"topright"}).addTo(map);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{
+  maxZoom:19,
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
+}).addTo(map);
+
+let routeLayer=null, trailLayer=null, vehMarker=null,
+    cityMarkers=[], tollMarkers=[], anim=null, currentSel=null;
+
+/* ---------------- helpers ---------------- */
+function showToast(html, sticky){
+  toast.innerHTML=html; toast.classList.add("show");
+  clearTimeout(showToast.t);
+  if(!sticky) showToast.t=setTimeout(()=>toast.classList.remove("show"),3500);
+}
+function hideToast(){toast.classList.remove("show")}
+function busy(msg){showToast('<span class="spin"></span>'+msg,true)}
+
+function cacheGet(k){
+  try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}
+}
+function cacheSet(k,data){
+  try{localStorage.setItem(k,JSON.stringify({t:Date.now(),data}))}
+  catch(e){/* quota — skip caching */}
+}
+function fmtWhen(t){
+  const d=new Date(t);
+  return d.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})+
+    ", "+d.toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
+}
+
+async function overpass(query){
+  let lastErr;
+  for(const url of OVERPASS){
+    try{
+      const r=await fetch(url,{method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:"data="+encodeURIComponent(query)});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      return await r.json();
+    }catch(e){lastErr=e}
+  }
+  throw lastErr||new Error("All Overpass servers failed");
+}
+
+function haversine(a,b){
+  const R=6371,toR=Math.PI/180;
+  const dLa=(b[0]-a[0])*toR, dLo=(b[1]-a[1])*toR;
+  const h=Math.sin(dLa/2)**2+Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+
+/* ---------------- init selects ---------------- */
+STATES.forEach(([n,iso])=>{
+  const o=document.createElement("option");o.value=iso;o.textContent=n;
+  stateSel.appendChild(o);
+});
+
+stateSel.addEventListener("change",()=>{
+  if(!stateSel.value)return;
+  loadDistricts(stateSel.value);
+  loadHighways(stateSel.value,null);
+});
+distSel.addEventListener("change",()=>{
+  loadHighways(stateSel.value, distSel.value||null);
+});
+
+/* ---------------- districts ---------------- */
+async function loadDistricts(iso){
+  distSel.innerHTML='<option value="">All districts</option>';
+  distSel.disabled=true;
+  const ck="rj:dist:"+iso, c=cacheGet(ck);
+  if(c){fillDistricts(c.data);return}
+  try{
+    const q=`[out:json][timeout:45];
+area["ISO3166-2"="${iso}"]["admin_level"="4"]->.a;
+rel(area.a)["boundary"="administrative"]["admin_level"~"^(5|6)$"]["name"];
+out tags;`;
+    const j=await overpass(q);
+    const ds=j.elements
+      .filter(e=>e.tags&&e.tags.name&&!/division/i.test(e.tags.name))
+      .map(e=>({id:e.id,name:e.tags["name:en"]||e.tags.name}))
+      .sort((a,b)=>a.name.localeCompare(b.name));
+    cacheSet(ck,ds); fillDistricts(ds);
+  }catch(e){/* districts optional — stay silent */}
+}
+function fillDistricts(ds){
+  const seen=new Set();
+  ds.forEach(d=>{
+    if(seen.has(d.name))return; seen.add(d.name);
+    const o=document.createElement("option");
+    o.value=String(3600000000+d.id); o.textContent=d.name;
+    distSel.appendChild(o);
+  });
+  distSel.disabled=ds.length===0;
+}
+
+/* ---------------- highway list ---------------- */
+let allHwys=[];
+
+function classify(tags,ref){
+  const nm=(tags.name||"")+" "+(tags.official_name||"");
+  if(tags.expressway==="yes"||/expressway/i.test(nm)||/^NE/.test(ref)) return "EXPY";
+  if((tags.network||"").includes("IN:NH")||/^NH/.test(ref)) return "NH";
+  if((tags.network||"").includes("IN:SH")||/^SH|^MDR/.test(ref)) return "SH";
+  if(/^AH/.test(ref)) return "AH";
+  return "NH";
+}
+
+async function loadHighways(iso, areaId){
+  busy("Finding highways…");
+  hwList.innerHTML=""; listCnt.textContent="…";
+  const ck="rj:hwys:"+(areaId||iso), c=cacheGet(ck);
+  if(c){renderHwys(c.data,c.t);hideToast();return}
+  try{
+    const areaQ = areaId
+      ? `area(id:${areaId})->.a;`
+      : `area["ISO3166-2"="${iso}"]["admin_level"="4"]->.a;`;
+    const q=`[out:json][timeout:60];
+${areaQ}
+rel(area.a)["route"="road"]["ref"];
+out tags;`;
+    const j=await overpass(q);
+    const groups={};
+    j.elements.forEach(e=>{
+      const t=e.tags||{}, ref=(t.ref||"").trim();
+      if(!ref)return;
+      const key=ref.toUpperCase().replace(/\s+/g," ");
+      if(!groups[key])groups[key]={ref:key,ids:[],name:"",cls:classify(t,key)};
+      groups[key].ids.push(e.id);
+      const nm=t["name:en"]||t.name||"";
+      if(nm.length>groups[key].name.length)groups[key].name=nm;
+      if(classify(t,key)==="EXPY")groups[key].cls="EXPY";
+    });
+    const order={EXPY:0,NH:1,AH:2,SH:3};
+    const hs=Object.values(groups).sort((a,b)=>
+      (order[a.cls]-order[b.cls])||
+      a.ref.localeCompare(b.ref,undefined,{numeric:true}));
+    cacheSet(ck,hs); renderHwys(hs,Date.now()); hideToast();
+  }catch(e){
+    showToast("⚠ Could not load highways. Check connection & retry.");
+    listCnt.textContent="0";
+  }
+}
+
+function renderHwys(hs,when){
+  allHwys=hs;
+  listCnt.textContent=hs.length;
+  searchBox.style.display=hs.length?"block":"none";
+  searchBox.value="";
+  drawHwyButtons(hs);
+  listWrap.classList.remove("collapsed");
+  listTgl.textContent="HIDE ▴";
+  showToast("List updated "+fmtWhen(when));
+}
+function drawHwyButtons(hs){
+  hwList.innerHTML="";
+  hs.forEach(h=>{
+    const b=document.createElement("button");
+    b.className="hw";
+    b.innerHTML=`<span class="badge ${h.cls}">${h.ref}</span><span class="nm">${h.name||"(unnamed route)"}</span>`;
+    b.addEventListener("click",()=>selectHighway(h,b));
+    hwList.appendChild(b);
+  });
+}
+searchBox.addEventListener("input",()=>{
+  const s=searchBox.value.trim().toLowerCase();
+  drawHwyButtons(!s?allHwys:allHwys.filter(h=>
+    h.ref.toLowerCase().includes(s)||(h.name||"").toLowerCase().includes(s)));
+});
+function toggleList(){
+  const col=listWrap.classList.toggle("collapsed");
+  listTgl.textContent=col?"SHOW ▾":"HIDE ▴";
+}
+listHead.addEventListener("click",toggleList);
+listHead.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggleList()}});
+
+/* ---------------- selection ---------------- */
+async function selectHighway(h,btn,force){
+  document.querySelectorAll(".hw.active").forEach(x=>x.classList.remove("active"));
+  if(btn)btn.classList.add("active");
+  stopAnim(); clearRoute();
+  currentSel=h;
+  busy("Loading "+h.ref+" route… (long highways take a moment)");
+  const ck="rj:sel:"+h.ids.slice().sort().join(","), c=force?null:cacheGet(ck);
+  let data, when;
+  if(c){data=c.data;when=c.t}
+  else{
+    try{
+      const q=`[out:json][timeout:150];
+rel(id:${h.ids.join(",")});
+way(r)->.w;
+.w out geom qt;
+node(around.w:250)["barrier"="toll_booth"]->.t;
+.t out qt;
+node(around.w:7000)["place"~"^(city|town)$"]->.c;
+.c out qt 250;`;
+      const j=await overpass(q);
+      data=digest(j); when=Date.now();
+      cacheSet(ck,data);
+    }catch(e){
+      showToast("⚠ Route too heavy or network failed. Try again or pick a shorter highway.");
+      return;
+    }
+  }
+  hideToast();
+  renderRoute(h,data,when);
+}
+
+/* shrink raw overpass json to what we need */
+function digest(j){
+  const segs=[], tolls=[], cities=[];
+  j.elements.forEach(e=>{
+    if(e.type==="way"&&e.geometry&&e.geometry.length>1){
+      segs.push(e.geometry.map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]));
+    }else if(e.type==="node"&&e.tags){
+      if(e.tags.barrier==="toll_booth"){
+        tolls.push({ll:[e.lat,e.lon],name:e.tags.name||""});
+      }else if(e.tags.place){
+        const pop=parseInt(e.tags.population||"0",10);
+        if(e.tags.place==="city"||pop>=40000){
+          cities.push({ll:[e.lat,e.lon],
+            name:e.tags["name:en"]||e.tags.name||"",
+            big:e.tags.place==="city",pop});
+        }
+      }
+    }
+  });
+  /* dedupe cities by name, keep biggest, cap 40 */
+  const byName={};
+  cities.forEach(c=>{if(!c.name)return;
+    if(!byName[c.name]||c.pop>byName[c.name].pop)byName[c.name]=c});
+  const cl=Object.values(byName).sort((a,b)=>b.pop-a.pop).slice(0,40);
+  /* dedupe tolls within ~300m */
+  const tl=[];
+  tolls.forEach(t=>{
+    if(!tl.some(x=>haversine(x.ll,t.ll)<0.3))tl.push(t);
+  });
+  return {segs,tolls:tl,cities:cl};
+}
+
+/* stitch way segments into ordered chains for animation */
+function stitch(segs){
+  const key=p=>p[0].toFixed(4)+","+p[1].toFixed(4);
+  const pool=segs.map(s=>({pts:s,used:false}));
+  const idx={};
+  pool.forEach((s,i)=>{
+    [key(s.pts[0]),key(s.pts[s.pts.length-1])].forEach(k=>{
+      (idx[k]=idx[k]||[]).push(i);
+    });
+  });
+  const chains=[];
+  for(const s of pool){
+    if(s.used)continue;
+    s.used=true;
+    let chain=s.pts.slice();
+    let grew=true;
+    while(grew){
+      grew=false;
+      for(const endIsTail of [true,false]){
+        const end=endIsTail?chain[chain.length-1]:chain[0];
+        const cands=idx[key(end)]||[];
+        for(const ci of cands){
+          const c=pool[ci]; if(c.used)continue;
+          let pts=c.pts;
+          const hK=key(pts[0]),tK=key(pts[pts.length-1]),eK=key(end);
+          if(hK!==eK&&tK!==eK)continue;
+          if(endIsTail){
+            if(tK===eK)pts=pts.slice().reverse();
+            chain=chain.concat(pts.slice(1));
+          }else{
+            if(hK===eK)pts=pts.slice().reverse();
+            chain=pts.slice(0,-1).concat(chain);
+          }
+          c.used=true;grew=true;break;
+        }
+        if(grew)break;
+      }
+    }
+    chains.push(chain);
+  }
+  chains.sort((a,b)=>b.length-a.length);
+  return chains;
+}
+
+function chainKm(chain){
+  let d=0;
+  for(let i=1;i<chain.length;i++)d+=haversine(chain[i-1],chain[i]);
+  return d;
+}
+
+/* thin points for smooth animation */
+function thin(chain,minKm){
+  const out=[chain[0]];
+  for(let i=1;i<chain.length-1;i++){
+    if(haversine(out[out.length-1],chain[i])>=minKm)out.push(chain[i]);
+  }
+  out.push(chain[chain.length-1]);
+  return out;
+}
+
+/* ---------------- render ---------------- */
+function clearRoute(){
+  if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}
+  if(trailLayer){map.removeLayer(trailLayer);trailLayer=null}
+  if(vehMarker){map.removeLayer(vehMarker);vehMarker=null}
+  cityMarkers.forEach(m=>map.removeLayer(m));cityMarkers=[];
+  tollMarkers.forEach(m=>map.removeLayer(m));tollMarkers=[];
+  milestone.classList.remove("show");
+}
+
+let driveChain=null;
+
+function renderRoute(h,data,when){
+  const chains=stitch(data.segs);
+  if(!chains.length){showToast("No geometry found for this route.");return}
+
+  routeLayer=L.layerGroup();
+  chains.forEach(ch=>{
+    L.polyline(ch,{color:"#5a5f66",weight:6,opacity:.9}).addTo(routeLayer);
+    L.polyline(ch,{color:h.cls==="EXPY"?"#4d8fe0":"#f2b705",
+      weight:2.5,opacity:.95,dashArray:"7 9"}).addTo(routeLayer);
+  });
+  routeLayer.addTo(map);
+
+  let totKm=0; chains.forEach(ch=>totKm+=chainKm(ch));
+  driveChain=thin(chains[0],Math.max(0.15,totKm/2500));
+
+  /* cities */
+  data.cities.forEach(c=>{
+    const m=L.marker(c.ll,{icon:L.divIcon({
+      className:"citylab"+(c.big?" big":""),
+      html:(c.big?"◉ ":"○ ")+c.name, iconSize:null, iconAnchor:[-4,6]
+    }),interactive:false}).addTo(map);
+    m._nm=c.name;
+    cityMarkers.push(m);
+  });
+  /* tolls */
+  data.tolls.forEach(t=>{
+    const m=L.marker(t.ll,{icon:L.divIcon({
+      className:"tollico",html:"₹",iconSize:[16,16],iconAnchor:[8,8]
+    })}).addTo(map);
+    if(t.name)m.bindPopup("Toll: "+t.name);
+    tollMarkers.push(m);
+  });
+
+  map.fitBounds(routeLayer.getBounds ? L.featureGroup(
+    chains.map(ch=>L.polyline(ch))).getBounds() :
+    L.polyline(chains[0]).getBounds(), {padding:[30,30]});
+
+  /* milestone card */
+  const typeName={EXPY:"Expressway",NH:"National Highway",SH:"State Highway",AH:"Asian Highway"}[h.cls];
+  $("msRef").textContent=h.ref;
+  $("msType").textContent=typeName;
+  $("msName").textContent=h.name||"—";
+  $("msKm").textContent=Math.round(totKm).toLocaleString("en-IN");
+  $("msTolls").textContent=data.tolls.length;
+  $("msCities").textContent=data.cities.length;
+  $("msUpd").textContent="Updated: "+fmtWhen(when);
+  milestone.classList.add("show");
+
+  $("msRefresh").onclick=()=>selectHighway(h,null,true);
+  $("msClose").onclick=()=>{stopAnim();clearRoute();currentSel=null};
+  $("msPlay").onclick=()=>anim?stopAnim():startDrive(totKm);
+
+  if(!reducedMotion)startDrive(totKm);
+}
+
+/* ---------------- drive animation ---------------- */
+function startDrive(totKm){
+  if(!driveChain||driveChain.length<2)return;
+  stopAnim();
+  const pts=driveChain;
+  const cum=[0];
+  for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+haversine(pts[i-1],pts[i]));
+  const total=cum[cum.length-1];
+  const dur=Math.min(40000,Math.max(12000,total*35)); // ms
+
+  vehMarker=L.marker(pts[0],{icon:L.divIcon({
+    className:"vehico",html:"🚚",iconSize:[26,26],iconAnchor:[13,13]
+  }),zIndexOffset:900}).addTo(map);
+  trailLayer=L.polyline([pts[0]],{color:"#ffffff",weight:3,opacity:.95}).addTo(map);
+
+  const lit=new Set();
+  let start=null, seg=1;
+  $("msPlay").textContent="⏸ Pause";
+
+  function frame(ts){
+    if(start===null)start=ts;
+    const p=Math.min(1,(ts-start)/dur), target=p*total;
+    while(seg<cum.length&&cum[seg]<target)seg++;
+    const i=Math.min(seg,pts.length-1);
+    const a=pts[i-1],b=pts[i];
+    const segLen=cum[i]-cum[i-1]||1;
+    const f=(target-cum[i-1])/segLen;
+    const pos=[a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+    vehMarker.setLatLng(pos);
+    trailLayer.addLatLng(pos);
+    /* light up cities as we pass */
+    cityMarkers.forEach(m=>{
+      if(lit.has(m._nm))return;
+      const ll=m.getLatLng();
+      if(haversine(pos,[ll.lat,ll.lng])<9){
+        lit.add(m._nm);
+        const el=m.getElement();if(el)el.classList.add("lit");
+      }
+    });
+    if(p<1)anim=requestAnimationFrame(frame);
+    else{anim=null;$("msPlay").textContent="▶ Drive"}
+  }
+  anim=requestAnimationFrame(frame);
+}
+function stopAnim(){
+  if(anim){cancelAnimationFrame(anim);anim=null}
+  if($("msPlay"))$("msPlay").textContent="▶ Drive";
+  if(vehMarker){map.removeLayer(vehMarker);vehMarker=null}
+  if(trailLayer){map.removeLayer(trailLayer);trailLayer=null}
+  document.querySelectorAll(".citylab.lit").forEach(e=>e.classList.remove("lit"));
+}
+</script>
+</body>
+</html>
