@@ -45,6 +45,13 @@ header::after{
 }
 h1{font-family:'Rajdhani';font-weight:700;font-size:21px;letter-spacing:.5px}
 h1 small{display:block;font-size:11px;font-weight:600;color:var(--dim);letter-spacing:2.5px;text-transform:uppercase}
+#ver{margin-left:auto;font-family:'Rajdhani';font-weight:600;font-size:11px;color:var(--dim)}
+#dbg{
+  position:absolute;top:8px;left:8px;right:8px;z-index:1400;display:none;
+  background:#0b0d0e;border:1px solid var(--lane);border-radius:8px;
+  color:#c8e6a0;font:11px/1.5 monospace;padding:8px 10px;max-height:45%;
+  overflow:auto;white-space:pre-wrap;word-break:break-all;
+}
 /* ---------- controls ---------- */
 #controls{
   display:flex;gap:8px;padding:10px 12px;background:var(--asphalt);
@@ -152,6 +159,7 @@ select:focus{outline:2px solid var(--lane);outline-offset:1px}
 <header>
   <div class="shield">NH</div>
   <h1>ਰਾਜਮਾਰਗ Rajmarg<small>India Highway Explorer</small></h1>
+  <span id="ver">v4</span>
 </header>
 
 <div id="controls">
@@ -171,6 +179,7 @@ select:focus{outline:2px solid var(--lane);outline-offset:1px}
 
 <div id="mapWrap">
   <div id="map"></div>
+  <pre id="dbg" aria-live="polite"></pre>
   <div id="toast"></div>
 
   <div id="milestone">
@@ -221,9 +230,29 @@ const STATES = [
 
 const OVERPASS = [
   "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter"
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.osm.jp/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
 ];
+
+/* ---- debug panel: tap the NH shield to toggle ---- */
+const DBG=[];
+function dlog(m){
+  DBG.push(new Date().toLocaleTimeString("en-IN",{hour12:false})+"  "+m);
+  if(DBG.length>80)DBG.shift();
+  const p=document.getElementById("dbg");
+  if(p&&p.style.display==="block"){p.textContent=DBG.join("\n");p.scrollTop=p.scrollHeight}
+}
+function dbgShow(){
+  const p=document.getElementById("dbg");
+  p.style.display="block";p.textContent=DBG.join("\n")||"(no log yet)";
+  p.scrollTop=p.scrollHeight;
+}
+document.querySelector(".shield").addEventListener("click",()=>{
+  const p=document.getElementById("dbg");
+  if(p.style.display==="block")p.style.display="none";else dbgShow();
+});
 
 const $ = id => document.getElementById(id);
 const stateSel=$("stateSel"), distSel=$("distSel"),
@@ -269,14 +298,27 @@ function fmtWhen(t){
 async function overpass(query){
   let lastErr;
   for(const url of OVERPASS){
+    const host=url.split("/")[2];
     try{
+      dlog("→ trying "+host);
+      const ctl=new AbortController();
+      const kill=setTimeout(()=>ctl.abort(),75000);
       const r=await fetch(url,{method:"POST",
         headers:{"Content-Type":"application/x-www-form-urlencoded"},
-        body:"data="+encodeURIComponent(query)});
+        body:"data="+encodeURIComponent(query),
+        signal:ctl.signal});
+      clearTimeout(kill);
+      dlog("  status "+r.status+" from "+host);
       if(!r.ok) throw new Error("HTTP "+r.status);
-      return await r.json();
-    }catch(e){lastErr=e}
+      const j=await r.json();
+      dlog("  ✓ "+(j.elements?j.elements.length:0)+" elements");
+      return j;
+    }catch(e){
+      dlog("  ✗ "+host+": "+(e&&e.message?e.message:e));
+      lastErr=e;
+    }
   }
+  dbgShow();
   throw lastErr||new Error("All Overpass servers failed");
 }
 
@@ -293,24 +335,46 @@ STATES.forEach(([n,iso])=>{
   stateSel.appendChild(o);
 });
 
-stateSel.addEventListener("change",()=>{
+stateSel.addEventListener("change",async()=>{
   if(!stateSel.value)return;
-  loadDistricts(stateSel.value);
-  loadHighways(stateSel.value,null);
+  try{
+    const aid=await getStateAreaId(stateSel.value);
+    loadDistricts(aid,stateSel.value);
+    loadHighways(aid,stateSel.value);
+  }catch(e){
+    showToast("⚠ Could not locate this state's boundary on the map server. Retry in a minute.");
+  }
 });
-distSel.addEventListener("change",()=>{
-  loadHighways(stateSel.value, distSel.value||null);
+distSel.addEventListener("change",async()=>{
+  const aid=distSel.value||await getStateAreaId(stateSel.value);
+  loadHighways(aid, distSel.value||stateSel.value);
 });
 
+/* resolve state → OSM area id via direct relation tag lookup (no area machinery) */
+async function getStateAreaId(iso){
+  const ck="rj3:aid:"+iso, c=cacheGet(ck);
+  if(c)return c.data;
+  busy("Locating state boundary…");
+  const q=`[out:json][timeout:30];
+rel["boundary"="administrative"]["admin_level"~"^(3|4|5)$"]["ISO3166-2"="${iso}"];
+out ids;`;
+  const j=await overpass(q);
+  if(!j.elements.length){dlog("STATE LOOKUP EMPTY for "+iso);dbgShow();throw new Error("state relation not found")}
+  const aid=3600000000+j.elements[0].id;
+  dlog("state "+iso+" → rel "+j.elements[0].id+" → area "+aid);
+  cacheSet(ck,aid);
+  return aid;
+}
+
 /* ---------------- districts ---------------- */
-async function loadDistricts(iso){
+async function loadDistricts(aid,iso){
   distSel.innerHTML='<option value="">All districts</option>';
   distSel.disabled=true;
-  const ck="rj2:dist:"+iso, c=cacheGet(ck);
+  const ck="rj3:dist:"+iso, c=cacheGet(ck);
   if(c){fillDistricts(c.data);return}
   try{
     const q=`[out:json][timeout:45];
-area["ISO3166-2"="${iso}"]["admin_level"="4"]->.a;
+area(id:${aid})->.a;
 rel(area.a)["boundary"="administrative"]["admin_level"~"^(5|6)$"]["name"];
 out tags;`;
     const j=await overpass(q);
@@ -345,17 +409,14 @@ function classify(tags,ref){
   return "NH";
 }
 
-async function loadHighways(iso, areaId){
+async function loadHighways(aid, cacheTag){
   busy("Finding highways…");
   hwList.innerHTML=""; listCnt.textContent="…";
-  const ck="rj2:hwys:"+(areaId||iso), c=cacheGet(ck);
+  const ck="rj3:hwys:"+cacheTag, c=cacheGet(ck);
   if(c){renderHwys(c.data,c.t);hideToast();return}
   try{
-    const areaQ = areaId
-      ? `area(id:${areaId})->.a;`
-      : `area["ISO3166-2"="${iso}"]["admin_level"="4"]->.a;`;
     const q=`[out:json][timeout:90];
-${areaQ}
+area(id:${aid})->.a;
 way(area.a)["highway"~"^(motorway|trunk|primary|secondary)$"]["ref"]->.w;
 rel(bw.w)["route"="road"]["ref"];
 out tags;`;
@@ -377,7 +438,11 @@ out tags;`;
       a.ref.localeCompare(b.ref,undefined,{numeric:true}));
     if(hs.length)cacheSet(ck,hs);
     renderHwys(hs,Date.now()); hideToast();
-    if(!hs.length)showToast("No route relations mapped here yet — try the full state instead of a district.");
+    if(!hs.length){
+      dlog("HIGHWAY LIST EMPTY for area "+aid);
+      dbgShow();
+      showToast("0 routes — debug panel opened. Screenshot it for Varun's AI 😄");
+    }
   }catch(e){
     showToast("⚠ Could not load highways. Check connection & retry.");
     listCnt.textContent="0";
@@ -423,7 +488,7 @@ async function selectHighway(h,btn,force){
   stopAnim(); clearRoute();
   currentSel=h;
   busy("Loading "+h.ref+" route… (long highways take a moment)");
-  const ck="rj2:sel:"+h.ids.slice().sort().join(","), c=force?null:cacheGet(ck);
+  const ck="rj3:sel:"+h.ids.slice().sort().join(","), c=force?null:cacheGet(ck);
   let data, when;
   if(c){data=c.data;when=c.t}
   else{
